@@ -169,22 +169,31 @@ int main(int argc, char** argv) {
   BookConfig cfg;
   cfg.max_orders = std::max<std::uint32_t>(1024, peak_resting + peak_resting / 4);
 
+  // Short recordings finish in a few milliseconds, which is too little to
+  // time reliably, so each run replays the file (on a fresh book each pass)
+  // until at least kMinEvents orders have been processed.
+  constexpr std::size_t kMinEvents = 1'000'000;
+  const std::size_t passes = std::max<std::size_t>(1, (kMinEvents + n - 1) / n);
+
   // ── Throughput ──
   std::vector<double> eps;
   std::size_t book_bytes = 0;
   for (int r = 0; r < runs; ++r) {
-    CountingListener l;
-    OrderBook<CountingListener> book(cfg, l);
-    book_bytes = book.memory_bytes();
-    const auto t0 = std::chrono::steady_clock::now();
-    for (const Event& e : events) apply_event(book, e);
-    const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
-    if (l.trades != trades) {
-      std::fprintf(stderr, "error: non-deterministic replay (%llu vs %llu trades)\n",
-                   static_cast<unsigned long long>(l.trades), static_cast<unsigned long long>(trades));
-      return 1;
+    double s = 0;
+    for (std::size_t p = 0; p < passes; ++p) {
+      CountingListener l;
+      OrderBook<CountingListener> book(cfg, l);
+      book_bytes = book.memory_bytes();
+      const auto t0 = std::chrono::steady_clock::now();
+      for (const Event& e : events) apply_event(book, e);
+      s += std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+      if (l.trades != trades) {
+        std::fprintf(stderr, "error: non-deterministic replay (%llu vs %llu trades)\n",
+                     static_cast<unsigned long long>(l.trades), static_cast<unsigned long long>(trades));
+        return 1;
+      }
     }
-    eps.push_back(static_cast<double>(n) / s);
+    eps.push_back(static_cast<double>(n * passes) / s);
   }
   std::vector<double> sorted_eps = eps;
   std::sort(sorted_eps.begin(), sorted_eps.end());
@@ -192,15 +201,17 @@ int main(int argc, char** argv) {
 
   // ── Latency ──
   const double tpn = ticks_per_ns();
-  std::vector<std::uint32_t> lat_ticks(n);
-  {
+  const std::size_t samples = n * passes;
+  std::vector<std::uint32_t> lat_ticks(samples);
+  for (std::size_t p = 0; p < passes; ++p) {
     CountingListener l;
     OrderBook<CountingListener> book(cfg, l);
+    std::uint32_t* out = lat_ticks.data() + p * n;
     for (std::size_t i = 0; i < n; ++i) {
       const std::uint64_t t0 = now_ticks();
       apply_event(book, events[i]);
       const std::uint64_t t1 = now_ticks();
-      lat_ticks[i] = static_cast<std::uint32_t>(std::min<std::uint64_t>(t1 - t0, 0xFFFFFFFFu));
+      out[i] = static_cast<std::uint32_t>(std::min<std::uint64_t>(t1 - t0, 0xFFFFFFFFu));
     }
   }
   std::vector<std::uint32_t> overhead(100000);
@@ -216,15 +227,15 @@ int main(int argc, char** argv) {
   for (auto t : lat_ticks) sum += t;
   std::sort(lat_ticks.begin(), lat_ticks.end());
   auto pct = [&](double p) {
-    const std::size_t i = std::min(n - 1, static_cast<std::size_t>(std::ceil(p * static_cast<double>(n))) - 1);
+    const std::size_t i = std::min(samples - 1, static_cast<std::size_t>(std::ceil(p * static_cast<double>(samples))) - 1);
     return lat_ticks[i] / tpn;
   };
   const double p50 = pct(0.50), p99 = pct(0.99), p999 = pct(0.999), pmax = lat_ticks.back() / tpn;
-  const double mean = sum / static_cast<double>(n) / tpn;
+  const double mean = sum / static_cast<double>(samples) / tpn;
   const std::uint64_t rss = peak_rss_bytes();
 
   std::printf("workload        %s (%zu events)\n", label.c_str(), n);
-  std::printf("throughput      %.0f events/s (median of %d runs)\n", median_eps, runs);
+  std::printf("throughput      %.0f events/s (median of %d runs, %zu pass%s each)\n", median_eps, runs, passes, passes == 1 ? "" : "es");
   std::printf("latency         p50 %.0f ns | p99 %.0f ns | p99.9 %.0f ns | max %.0f ns (%s, overhead %.0f ns)\n",
               p50, p99, p999, pmax, kTimerName, overhead_ns);
   std::printf("memory          book %.1f MiB reserved, peak RSS %.1f MiB, peak resting %u orders\n",
@@ -239,7 +250,7 @@ int main(int argc, char** argv) {
     }
     std::fprintf(f, "{\n  \"engine\": \"cpp\",\n  \"runtime\": \"%s\",\n  \"label\": \"%s\",\n",
                  json_escape(compiler_name()).c_str(), json_escape(label).c_str());
-    std::fprintf(f, "  \"events\": %zu,\n  \"runs\": %d,\n  \"throughput_eps\": %.1f,\n  \"throughput_runs\": [", n, runs,
+    std::fprintf(f, "  \"events\": %zu,\n  \"passes\": %zu,\n  \"runs\": %d,\n  \"throughput_eps\": %.1f,\n  \"throughput_runs\": [", n, passes, runs,
                  median_eps);
     for (std::size_t i = 0; i < eps.size(); ++i) std::fprintf(f, "%s%.1f", i ? ", " : "", eps[i]);
     std::fprintf(f, "],\n  \"latency_ns\": { \"p50\": %.1f, \"p99\": %.1f, \"p999\": %.1f, \"max\": %.1f, \"mean\": %.1f },\n",

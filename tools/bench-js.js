@@ -37,27 +37,39 @@ async function bench(file, { engine: kind = 'js', runs = 5, label = file } = {})
     trades = c.trades;
   }
   const maxOrders = Math.max(1024, peak + (peak >> 2));
+  // Same rule as the C++ bench: replay short files until >= 1M orders per run.
+  const passes = Math.max(1, Math.ceil(1e6 / n));
+
+  // One untimed warm-up run so the JIT has compiled the hot path.
+  for (let p = 0; p < passes; p++) {
+    const eng = await createEngine(kind, { maxOrders, listener: counting().listener });
+    for (let i = 0; i < n; i++) applyEvent(eng, events, i);
+  }
 
   const eps = [];
   for (let r = 0; r < runs; r++) {
-    const { c, listener } = counting();
-    const eng = await createEngine(kind, { maxOrders, listener });
-    const t0 = process.hrtime.bigint();
-    for (let i = 0; i < n; i++) applyEvent(eng, events, i);
-    const s = Number(process.hrtime.bigint() - t0) / 1e9;
-    if (c.trades !== trades) throw new Error('non-deterministic replay');
-    eps.push(n / s);
+    let s = 0;
+    for (let p = 0; p < passes; p++) {
+      const { c, listener } = counting();
+      const eng = await createEngine(kind, { maxOrders, listener });
+      const t0 = process.hrtime.bigint();
+      for (let i = 0; i < n; i++) applyEvent(eng, events, i);
+      s += Number(process.hrtime.bigint() - t0) / 1e9;
+      if (c.trades !== trades) throw new Error('non-deterministic replay');
+    }
+    eps.push((n * passes) / s);
   }
   const median = [...eps].sort((a, b) => a - b)[eps.length >> 1];
 
-  const lat = new Float64Array(n);
-  {
+  const samples = n * passes;
+  const lat = new Float64Array(samples);
+  for (let p = 0; p < passes; p++) {
     const { listener } = counting();
     const eng = await createEngine(kind, { maxOrders, listener });
     for (let i = 0; i < n; i++) {
       const t0 = process.hrtime.bigint();
       applyEvent(eng, events, i);
-      lat[i] = Number(process.hrtime.bigint() - t0);
+      lat[p * n + i] = Number(process.hrtime.bigint() - t0);
     }
   }
   const overhead = new Float64Array(100000);
@@ -67,19 +79,20 @@ async function bench(file, { engine: kind = 'js', runs = 5, label = file } = {})
   }
   overhead.sort();
   let sum = 0;
-  for (let i = 0; i < n; i++) sum += lat[i];
+  for (let i = 0; i < samples; i++) sum += lat[i];
   lat.sort();
-  const pct = (p) => lat[Math.min(n - 1, Math.ceil(p * n) - 1)];
+  const pct = (p) => lat[Math.min(samples - 1, Math.ceil(p * samples) - 1)];
 
   return {
     engine: kind === 'js' ? 'js' : 'wasm',
     runtime: `node ${process.version}`,
     label,
     events: n,
+    passes,
     runs,
     throughput_eps: median,
     throughput_runs: eps,
-    latency_ns: { p50: pct(0.5), p99: pct(0.99), p999: pct(0.999), max: lat[n - 1], mean: sum / n },
+    latency_ns: { p50: pct(0.5), p99: pct(0.99), p999: pct(0.999), max: lat[samples - 1], mean: sum / samples },
     timer: 'process.hrtime.bigint',
     timer_overhead_ns: overhead[overhead.length >> 1],
     peak_resting_orders: peak,
@@ -105,7 +118,7 @@ async function main() {
   const r = await bench(file, opts);
   const L = r.latency_ns;
   console.log(`workload        ${r.label} (${r.events} events)`);
-  console.log(`throughput      ${r.throughput_eps.toFixed(0)} events/s (median of ${r.runs} runs)`);
+  console.log(`throughput      ${r.throughput_eps.toFixed(0)} events/s (median of ${r.runs} runs, ${r.passes} pass${r.passes === 1 ? '' : 'es'} each)`);
   console.log(`latency         p50 ${L.p50.toFixed(0)} ns | p99 ${L.p99.toFixed(0)} ns | p99.9 ${L.p999.toFixed(0)} ns | max ${L.max.toFixed(0)} ns (overhead ${r.timer_overhead_ns.toFixed(0)} ns)`);
   console.log(`memory          peak RSS ${(r.peak_rss_bytes / 1048576).toFixed(1)} MiB, peak resting ${r.peak_resting_orders} orders`);
   console.log(`trades          ${r.trades}`);

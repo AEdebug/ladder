@@ -68,10 +68,10 @@ _Not generated yet. Run the **Benchmarks** workflow (Actions → Benchmarks → 
 
 **Method** (identical for every engine):
 1. A sizing pass sets capacity to 125% of the peak resting order count.
-2. Throughput is the median of N full replays with no per-event timing.
+2. Throughput is the median of N runs with no per-event timing, after an untimed warm-up. A file shorter than 1M orders is replayed on a fresh book until the run has processed 1M, so a short recording still gives a measurable run.
 3. A separate replay measures latency per order, including matching and event callbacks.
 
-C++ times with `rdtsc` (calibrated against `steady_clock`, ~10 ns overhead); Node times with `process.hrtime.bigint()`. The overhead of each timer is reported with the results and not subtracted. Each engine runs in its own process, so peak RSS figures don't mix.
+C++ times with `rdtsc` (calibrated against `steady_clock`); Node times with `process.hrtime.bigint()`. The overhead of each timer is reported with the results and not subtracted. Each engine runs in its own process, so peak RSS figures don't mix.
 
 ### Reproduce
 
