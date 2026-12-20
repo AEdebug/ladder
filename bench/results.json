@@ -1,0 +1,193 @@
+{
+  "machine": {
+    "cpu": "AMD EPYC 7763 64-Core Processor",
+    "cores": 4,
+    "os": "Linux 7.0.0-1024-azure (x64)",
+    "node": "v22.24.0",
+    "date": "2026-12-20"
+  },
+  "results": [
+    {
+      "engine": "C++",
+      "runtime": "gcc 15.2.0",
+      "label": "Synthetic, 2M orders",
+      "events": 2000000,
+      "passes": 1,
+      "runs": 5,
+      "throughput_eps": 10952562.8,
+      "throughput_runs": [
+        10964337.9,
+        10902007.9,
+        10952562.8,
+        11188655.9,
+        10828634.9
+      ],
+      "latency_ns": {
+        "p50": 120.2,
+        "p99": 340.6,
+        "p999": 581.1,
+        "max": 78399.7,
+        "mean": 131.1
+      },
+      "timer": "rdtsc",
+      "timer_overhead_ns": 20,
+      "peak_resting_orders": 20016,
+      "book_bytes": 2511680,
+      "peak_rss_bytes": 246546432,
+      "trades": 759151,
+      "workload": "Synthetic, 2M orders",
+      "engine_id": "cpp"
+    },
+    {
+      "engine": "JavaScript",
+      "runtime": "node v22.24.0",
+      "label": "Synthetic, 2M orders",
+      "events": 2000000,
+      "passes": 1,
+      "runs": 5,
+      "throughput_eps": 2658408.7699799426,
+      "throughput_runs": [
+        2673749.2323081074,
+        2635559.0472671743,
+        2540042.1419153777,
+        2658408.7699799426,
+        2666751.6720429645
+      ],
+      "latency_ns": {
+        "p50": 360,
+        "p99": 1152,
+        "p999": 2485,
+        "max": 4391298,
+        "mean": 468.300073
+      },
+      "timer": "process.hrtime.bigint",
+      "timer_overhead_ns": 60,
+      "peak_resting_orders": 20016,
+      "peak_rss_bytes": 230244352,
+      "trades": 759151,
+      "workload": "Synthetic, 2M orders",
+      "engine_id": "js"
+    },
+    {
+      "engine": "C++ → WebAssembly",
+      "runtime": "node v22.24.0",
+      "label": "Synthetic, 2M orders",
+      "events": 2000000,
+      "passes": 1,
+      "runs": 5,
+      "throughput_eps": 4049198.5724955355,
+      "throughput_runs": [
+        4049198.5724955355,
+        3891476.1930460474,
+        4028492.2932716687,
+        4118140.023197442,
+        4421651.753290155
+      ],
+      "latency_ns": {
+        "p50": 321,
+        "p99": 862,
+        "p999": 1563,
+        "max": 307374,
+        "mean": 361.483512
+      },
+      "timer": "process.hrtime.bigint",
+      "timer_overhead_ns": 60,
+      "peak_resting_orders": 20016,
+      "peak_rss_bytes": 302133248,
+      "trades": 759151,
+      "workload": "Synthetic, 2M orders",
+      "engine_id": "wasm"
+    },
+    {
+      "engine": "C++",
+      "runtime": "gcc 15.2.0",
+      "label": "Recorded BTCUSDT (Binance, L2→L3)",
+      "events": 63357,
+      "passes": 16,
+      "runs": 5,
+      "throughput_eps": 31299490.6,
+      "throughput_runs": [
+        31299490.6,
+        31414842.1,
+        31337440.9,
+        31288777.7,
+        31231891.8
+      ],
+      "latency_ns": {
+        "p50": 60.1,
+        "p99": 110,
+        "p999": 150.5,
+        "max": 24445.8,
+        "mean": 65.2
+      },
+      "timer": "rdtsc",
+      "timer_overhead_ns": 20,
+      "peak_resting_orders": 77,
+      "book_bytes": 344064,
+      "peak_rss_bytes": 11137024,
+      "trades": 13722,
+      "workload": "Recorded BTCUSDT (Binance, L2→L3)",
+      "engine_id": "cpp"
+    },
+    {
+      "engine": "JavaScript",
+      "runtime": "node v22.24.0",
+      "label": "Recorded BTCUSDT (Binance, L2→L3)",
+      "events": 63357,
+      "passes": 16,
+      "runs": 5,
+      "throughput_eps": 7561024.90482019,
+      "throughput_runs": [
+        7446028.337190221,
+        7561024.90482019,
+        7599693.005125045,
+        7678565.029301936,
+        7469927.376762266
+      ],
+      "latency_ns": {
+        "p50": 171,
+        "p99": 702,
+        "p999": 1713,
+        "max": 347931,
+        "mean": 191.51387376296225
+      },
+      "timer": "process.hrtime.bigint",
+      "timer_overhead_ns": 60,
+      "peak_resting_orders": 77,
+      "peak_rss_bytes": 87773184,
+      "trades": 13722,
+      "workload": "Recorded BTCUSDT (Binance, L2→L3)",
+      "engine_id": "js"
+    },
+    {
+      "engine": "C++ → WebAssembly",
+      "runtime": "node v22.24.0",
+      "label": "Recorded BTCUSDT (Binance, L2→L3)",
+      "events": 63357,
+      "passes": 16,
+      "runs": 5,
+      "throughput_eps": 6498274.064224035,
+      "throughput_runs": [
+        6363956.443907683,
+        6405041.256867401,
+        6498274.064224035,
+        6740204.528244128,
+        6890882.465042797
+      ],
+      "latency_ns": {
+        "p50": 181,
+        "p99": 440,
+        "p999": 862,
+        "max": 819652,
+        "mean": 209.45961574885175
+      },
+      "timer": "process.hrtime.bigint",
+      "timer_overhead_ns": 60,
+      "peak_resting_orders": 77,
+      "peak_rss_bytes": 80801792,
+      "trades": 13722,
+      "workload": "Recorded BTCUSDT (Binance, L2→L3)",
+      "engine_id": "wasm"
+    }
+  ]
+}

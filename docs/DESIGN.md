@@ -67,6 +67,8 @@ A `std::map` would make every step of a search a pointer chase into a separately
 - **One boundary crossing per order.** Events are written to a flat buffer of 8 doubles per event inside WASM memory. `WasmEngine` reads the buffer after each call and passes the events to the JS listener, so an order that produces 10 fills still costs one call into WASM.
 - **The JS heap view is re-read on every call.** WASM memory can grow, and growing it detaches any earlier view of the buffer. Caching the view would eventually read freed memory.
 
+*Trade-off, measured:* every order still makes one call from JS into WASM and back. On a deep book, where matching does real work, WASM is about 1.5× faster than the JS engine. On the shallow recorded book, matching takes about 60 ns and the fixed cost of the call dominates, so WASM comes out about 10% slower. Batching several orders into one call would remove most of that cost. The demo doesn't need it: a snapshot holds a few dozen orders and arrives every 100 ms.
+
 ## L2 → L3 synthesis
 
 Binance publishes total size per price level (L2). The engine needs individual orders (L3). `L2Synthesizer` holds the orders it has sent to the engine and compares each 20-level snapshot against them:
