@@ -227,15 +227,22 @@ class TimeSeriesChart {
   _drawTimeAxis(ctx, data, scaleX, padding, chartH) {
     ctx.fillStyle = Utils.colors.textDim;
     ctx.font = '9px "JetBrains Mono"';
-    ctx.textAlign = 'center';
-
+    ctx.textAlign = 'left';
     const labelCount = 4;
-    for (let i = 0; i <= labelCount; i++) {
+    // Right to left, so the latest time always shows; a label that would
+    // overlap the one to its right is skipped (narrow charts, phones).
+    let limit = Infinity;
+    for (let i = labelCount; i >= 0; i--) {
       const idx = Math.floor((data.length - 1) * (i / labelCount));
-      if (data[idx]) {
-        const x = scaleX(idx);
-        ctx.fillText(Utils.formatTimeShort(data[idx].timestamp), x, padding.top + chartH + 14);
-      }
+      if (!data[idx]) continue;
+      const text = Utils.formatTimeShort(data[idx].timestamp);
+      const w = ctx.measureText(text).width;
+      // Edge labels are anchored inward so the canvas doesn't clip them.
+      const x = scaleX(idx);
+      const left = i === 0 ? x : i === labelCount ? x - w : x - w / 2;
+      if (left + w + 8 > limit) continue;
+      ctx.fillText(text, left, padding.top + chartH + 14);
+      limit = left;
     }
   }
 }
@@ -264,24 +271,17 @@ class ChartsManager {
       bipolar: true
     });
 
-    this.volumeChart = new TimeSeriesChart('volume-canvas', {
-      lineColor: Utils.colors.accent,
-      fillColor: 'rgba(217, 164, 65, 0.15)',
-      label: 'Volume',
-      formatValue: (v) => Utils.formatQtyShort(v)
-    });
-
     // Gauge elements
     this.gaugeGreen = document.getElementById('gauge-green');
     this.gaugeRed = document.getElementById('gauge-red');
     this.gaugeBuyPct = document.getElementById('gauge-buy-pct');
     this.gaugeSellPct = document.getElementById('gauge-sell-pct');
 
-    // Volume bar elements
-    this.buyVolFill = document.getElementById('buy-vol-fill');
-    this.sellVolFill = document.getElementById('sell-vol-fill');
-    this.buyVolText = document.getElementById('buy-vol-text');
-    this.sellVolText = document.getElementById('sell-vol-text');
+    // Metrics bar (inside the imbalance card)
+    this.mVwap = document.getElementById('m-vwap');
+    this.mVolatility = document.getElementById('m-volatility');
+    this.mBuyShare = document.getElementById('m-buy-share');
+    this.mTrades = document.getElementById('m-trades');
   }
 
   /**
@@ -320,23 +320,21 @@ class ChartsManager {
       }
     }
 
-    // Update trade flow volume bars
-    if (metrics && metrics.tradeFlow) {
-      const tf = metrics.tradeFlow;
-      const total = tf.buyVolume + tf.sellVolume;
-      if (total > 0) {
-        const buyPct = (tf.buyVolume / total * 100).toFixed(1);
-        const sellPct = (tf.sellVolume / total * 100).toFixed(1);
-        if (this.buyVolFill) this.buyVolFill.style.width = buyPct + '%';
-        if (this.sellVolFill) this.sellVolFill.style.width = sellPct + '%';
-        if (this.buyVolText) this.buyVolText.textContent = Utils.formatQtyShort(tf.buyVolume);
-        if (this.sellVolText) this.sellVolText.textContent = Utils.formatQtyShort(tf.sellVolume);
-      }
-    }
+    if (metrics) this._updateMetricsBar(metrics);
+  }
 
-    // Update volume chart with buy volume history
-    if (metricsHistory.buyVolume) {
-      this.volumeChart.update(metricsHistory.buyVolume);
+  /** VWAP, volatility and trade flow, all since the current symbol was selected. */
+  _updateMetricsBar(metrics) {
+    const set = (el, text) => { if (el) el.textContent = text; };
+    const num = (v) => v !== null && v !== undefined && Number.isFinite(v);
+    set(this.mVwap, num(metrics.vwap) ? Utils.formatPrice(metrics.vwap) : '—');
+    // Std dev of 100 ms mid-price returns, shown in basis points.
+    set(this.mVolatility, num(metrics.volatility) ? Utils.formatBps(metrics.volatility * 10000) : '—');
+    const tf = metrics.tradeFlow;
+    if (tf) {
+      const total = tf.buyVolume + tf.sellVolume;
+      set(this.mBuyShare, total > 0 ? (tf.buyVolume / total * 100).toFixed(1) + '%' : '—');
+      set(this.mTrades, (tf.buyCount + tf.sellCount).toLocaleString());
     }
   }
 }

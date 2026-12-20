@@ -36,7 +36,7 @@
 
       <div class="symbol-selector engine-selector">
         <select id="engine-select" title="Matching engine running the book" aria-label="Matching engine">
-          <option value="wasm">C++ · WebAssembly</option>
+          <option value="wasm" title="C++ core compiled to WebAssembly">C++ · WASM</option>
           <option value="js">JavaScript</option>
         </select>
       </div>
@@ -169,6 +169,24 @@
               <span class="sell-label" id="gauge-sell-pct">50%</span>
             </div>
           </div>
+          <div class="metrics-bar">
+            <div class="metric-item" title="Volume-weighted average trade price since this symbol was selected">
+              <span class="metric-label">VWAP</span>
+              <span class="metric-value" id="m-vwap">—</span>
+            </div>
+            <div class="metric-item" title="Standard deviation of mid-price returns over the last 50 book updates (one every 100 ms)">
+              <span class="metric-label">Volatility</span>
+              <span class="metric-value" id="m-volatility">—</span>
+            </div>
+            <div class="metric-item" title="Share of traded volume where the buyer was the aggressor, since this symbol was selected">
+              <span class="metric-label">Buy volume</span>
+              <span class="metric-value" id="m-buy-share">—</span>
+            </div>
+            <div class="metric-item" title="Trades printed since this symbol was selected">
+              <span class="metric-label">Trades</span>
+              <span class="metric-value" id="m-trades">—</span>
+            </div>
+          </div>
           <div class="imbalance-chart">
             <canvas id="imbalance-canvas" class="chart-canvas"></canvas>
           </div>
@@ -211,6 +229,13 @@
           <div class="section-title">Active Orders</div>
           <div class="orders-list" id="active-orders">
             <div class="empty-state">No active orders</div>
+          </div>
+        </div>
+
+        <div class="orders-section">
+          <div class="section-title">Recent Fills</div>
+          <div class="orders-list" id="recent-fills">
+            <div class="empty-state">No fills yet</div>
           </div>
         </div>
 

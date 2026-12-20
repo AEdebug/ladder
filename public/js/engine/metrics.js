@@ -42,7 +42,8 @@ class MetricsEngine {
       engineLatency: []
     };
 
-    // Accumulator for trade flow metrics (reset every snapshot)
+    // Trade flow totals since this engine was created (a new MetricsEngine is made
+    // per symbol), feeding session VWAP, buy volume share and trade count
     this._tradeAccumulator = {
       buyVolume: 0,
       sellVolume: 0,

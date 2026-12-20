@@ -296,7 +296,9 @@ class DepthChart {
   _drawPriceAxis(ctx, padding, chartW, chartH, minPrice, maxPrice) {
     ctx.fillStyle = Utils.colors.textMuted;
     ctx.font = '10px "JetBrains Mono"';
-    const steps = 5;
+    // As many labels as fit without overlapping (6 on desktop, fewer on phones).
+    const labelW = ctx.measureText(Utils.formatPrice(maxPrice)).width + 12;
+    const steps = Math.max(1, Math.min(5, Math.floor(chartW / labelW) - 1));
     for (let i = 0; i <= steps; i++) {
       const price = minPrice + (maxPrice - minPrice) * (i / steps);
       const x = padding.left + (chartW / steps) * i;

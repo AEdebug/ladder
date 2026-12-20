@@ -102,6 +102,10 @@ class OrderPanel {
 
     // Engine switched or symbol changed: the book was rebuilt and our orders are gone.
     this.socket.on('orders-reset', () => {
+      if (this.activeOrders.size > 0) {
+        const n = this.activeOrders.size;
+        this._showNotification(`${n} open order${n === 1 ? '' : 's'} cancelled: the book was rebuilt`, 'info');
+      }
       this.activeOrders.clear();
       this._renderActiveOrders();
     });
@@ -117,6 +121,8 @@ class OrderPanel {
       }
       this.netPosition = 0;
       this.currentMidPrice = 0;
+      this.fills = [];  // fills don't record their coin; don't mix them
+      this._renderFills();
       if (this.priceInput) this.priceInput.value = '';
       this._updatePnLDisplay();
     });
@@ -273,7 +279,8 @@ class OrderPanel {
     }
 
     this.fillsContainer.innerHTML = this.fills.slice(0, 8).map(f => `
-      <div class="fill-row">
+      <div class="fill-row ${f.side}">
+        <span class="fill-side">${f.side.toUpperCase()}</span>
         <span class="fill-price">${Utils.formatPrice(f.price)}</span>
         <span class="fill-qty">${Utils.formatQty(f.quantity)}</span>
         <span class="fill-time">${Utils.formatTime(f.timestamp)}</span>

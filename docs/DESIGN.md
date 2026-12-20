@@ -79,6 +79,8 @@ Binance publishes total size per price level (L2). The engine needs individual o
 
 *Trade-off:* the order count at each level is invented, and any cancel is assumed to remove the newest order. Real queue position also depends on cancels from the middle of the queue, which L2 data can't show.
 
+**Measured: how far the book drifts between snapshots.** Binance's trade and depth streams aren't synchronized, so some prints arrive after a snapshot that already includes them, and replaying them removes that liquidity a second time. I tested an alternative that skips prints priced through our book. Both versions ran side by side on the same live BTCUSDT feed. Each was scored, just before every snapshot, on how far its book was from that snapshot. Over 875 snapshots the error was 14.02% with every print replayed and 14.04% with stale prints skipped. Most of the drift is real orders added and cancelled within the 100 ms gap, which L2 data doesn't show. The stale-print effect is too small to measure, so the simpler rule (replay every print) stayed.
+
 ## Record, replay and the cross-check
 
 The recorder saves the **synthesized order stream**, not raw JSON. A replay therefore feeds every engine exactly the orders the live book saw, with no re-synthesis that could drift.
