@@ -78,6 +78,7 @@ class LocalBackend {
     this.engineKind = kind;
     this.userOrders = new Map();
     this.engineTrades = 0;
+    this._latWindow = null;  // restart the latency average for the new engine
     this._pendingFills = null;
 
     const listener = {
@@ -171,7 +172,21 @@ class LocalBackend {
     const us = (performance.now() - t0) * 1000;
     this.updateCount++;
     this.metrics.recordSnapshot(this._bookStats());
-    this.metrics.recordLatency(us);
+    this.metrics.recordLatency(this._averageLatency(us));
+  }
+
+  /**
+   * Browsers round performance.now() (to 100 µs in Chromium without
+   * cross-origin isolation), so a single ~15 µs measurement reads as 0 or 100.
+   * The rounding is unbiased over many samples, so report a rolling mean.
+   */
+  _averageLatency(us) {
+    const w = this._latWindow || (this._latWindow = { buf: new Float64Array(128), i: 0, n: 0, sum: 0 });
+    if (w.n === w.buf.length) w.sum -= w.buf[w.i]; else w.n++;
+    w.buf[w.i] = us;
+    w.sum += us;
+    w.i = (w.i + 1) % w.buf.length;
+    return w.sum / w.n;
   }
 
   _onTrade(data) {

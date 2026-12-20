@@ -5,11 +5,11 @@
 
 **Live demo:** [aedebug.github.io/ladder](https://aedebug.github.io/ladder/)
 
+[![Ladder dashboard: live BTCUSDT order book matched by the C++ engine in WebAssembly](docs/screenshot.png)](https://aedebug.github.io/ladder/)
+
 Ladder is a live limit order book simulator built around **Ladder Core**, a C++20 matching engine. The web demo streams Binance's public order book, turns it into individual orders, and matches them in the C++ engine compiled to WebAssembly. The orders you place sit in the same queue as the market's own orders and fill when real trades reach them. A dropdown in the header switches the demo between the C++ engine and the JavaScript reference engine while it runs.
 
 The same engine also runs natively for replaying recorded sessions and for benchmarks. CI checks on every push that the C++, WebAssembly and JavaScript engines produce byte-identical fills.
-
-<!-- ![Dashboard screenshot](docs/screenshot.png) -->
 
 ## What's in it
 
@@ -77,7 +77,7 @@ Latency is per order and includes matching and event callbacks. Timer overhead i
 
 **Workloads:**
 - `data/btcusdt-sample.ldr`: a recorded 10-minute BTCUSDT session after L2→L3 synthesis.
-- `data/synthetic-2m.ldr`: 2M orders, generated deterministically from seed 42. It keeps about 20k resting orders spread over a few hundred levels per side. The mix is 80/40% adds (below/above the target book size), 5% aggressive orders, about 8% modifies and about 7% market orders.
+- `data/synthetic-2m.ldr`: 2M orders, generated deterministically from seed 42. It keeps about 20k resting orders spread over a few hundred levels per side. New limit orders are 68% of the flow while the book is below its target of 20k resting orders and 34% once it's above it, and cancels make up the rest of that 85%. The other 15% is 8% modifies and 7% market orders. 5% of new limit orders are priced to trade immediately.
 
 **Method** (identical for every engine):
 1. A sizing pass sets capacity to 125% of the peak resting order count.

@@ -426,7 +426,8 @@ body {
 
 .trade-columns {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr 50px;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.1fr) minmax(0, 0.9fr) 36px;
+  column-gap: 8px;
   padding: 6px 14px;
   font-size: 10px;
   font-weight: 600;
@@ -443,7 +444,8 @@ body {
 
 .trade-row {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr 50px;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.1fr) minmax(0, 0.9fr) 36px;
+  column-gap: 8px;
   padding: 3px 14px;
   font-family: var(--font-mono);
   font-size: 11px;
@@ -1048,4 +1050,17 @@ body {
     max-height: none;
     overflow-y: visible;
   }
+}
+
+/* The canvas's own pixel height must not feed back into the flex layout
+   (that made it overflow its card); pin it to a wrapper that can shrink. */
+.imbalance-chart {
+  flex: 1;
+  position: relative;
+  min-height: 0;
+}
+
+.imbalance-chart .chart-canvas {
+  position: absolute;
+  inset: 0;
 }
