@@ -80,6 +80,9 @@ class LocalBackend {
     this.engineTrades = 0;
     this._latWindow = null;  // restart the latency average for the new engine
     this._pendingFills = null;
+    // The new book is empty until the next depth snapshot (~100 ms); until then
+    // don't publish it, replay trade prints into it, or accept orders.
+    this._synced = false;
 
     const listener = {
       onTrade: (taker, maker, price, qty, takerSide, takerOwner, makerOwner) => {
@@ -171,6 +174,7 @@ class LocalBackend {
     this.synth.applyDepth(bids, asks, ts);
     const us = (performance.now() - t0) * 1000;
     this.updateCount++;
+    this._synced = true;
     this.metrics.recordSnapshot(this._bookStats());
     this.metrics.recordLatency(this._averageLatency(us));
   }
@@ -190,7 +194,6 @@ class LocalBackend {
   }
 
   _onTrade(data) {
-    if (this.updateCount === 0) return;  // wait for a book before replaying prints
     const side = data.m ? 'sell' : 'buy';
     const price = parseFloat(data.p);
     const quantity = parseFloat(data.q);
@@ -202,7 +205,8 @@ class LocalBackend {
     this._fire('trade', trade);
 
     // The print becomes a market order in our engine (it may fill the user's order).
-    this.synth.applyTrade(parseFixed(data.p), parseFixed(data.q), data.m ? 1 : 0, Date.now() * 1000);
+    // Skip it while the book is still empty after a reset.
+    if (this._synced) this.synth.applyTrade(parseFixed(data.p), parseFixed(data.q), data.m ? 1 : 0, Date.now() * 1000);
   }
 
   // ── Snapshots for the UI ─────────────────────────────────
@@ -233,7 +237,7 @@ class LocalBackend {
   }
 
   _pushUpdate() {
-    if (document.hidden || !this.engine || this.updateCount === 0) return;
+    if (document.hidden || !this.engine || !this._synced) return;
     const simulatedOrders = [];
     for (const o of this.userOrders.values()) {
       const ahead = this.engine.queueAhead(o.id);
@@ -277,7 +281,7 @@ class LocalBackend {
 
   _placeOrder(data) {
     const fail = (error) => this._fire('order-result', { success: false, error });
-    if (!this.engine || this.updateCount === 0) return fail('Waiting for market data');
+    if (!this.engine || !this._synced) return fail('Waiting for market data');
     const side = data && data.side === 'sell' ? 1 : data && data.side === 'buy' ? 0 : -1;
     const type = data && data.type;
     if (side < 0) return fail('Invalid side');

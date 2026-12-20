@@ -45,7 +45,12 @@ const Utils = {
    */
   formatBps(bps) {
     if (bps === null || bps === undefined || isNaN(bps)) return '—';
-    return parseFloat(bps).toFixed(2) + ' bps';
+    const v = Math.abs(parseFloat(bps));
+    // A one-tick spread on BTC is ~0.002 bps, which toFixed(2) showed as 0.00.
+    // Below 1 bps, keep two significant digits instead.
+    if (v === 0) return '0 bps';
+    if (v >= 1) return v.toFixed(2) + ' bps';
+    return v.toPrecision(2) + ' bps';
   },
 
   /**

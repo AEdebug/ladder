@@ -92,7 +92,7 @@ class OrderBookView {
    */
   _renderSpread(data) {
     const spreadVal = data.spread !== null ? Utils.formatPrice(data.spread) : '—';
-    const bpsVal = data.spreadBps !== null ? data.spreadBps.toFixed(2) + ' bps' : '';
+    const bpsVal = data.spreadBps !== null && data.spreadBps !== undefined ? Utils.formatBps(data.spreadBps) : '';
 
     this.spreadContainer.innerHTML = `
       <span class="spread-value">$${spreadVal}</span>

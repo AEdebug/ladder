@@ -28,6 +28,7 @@ class TimeSeriesChart {
     this.formatValue = options.formatValue || ((v) => v.toFixed(2));
     this.showZeroLine = options.showZeroLine || false;
     this.bipolar = options.bipolar || false; // true for imbalance (pos/neg)
+    this.zeroBased = options.zeroBased || false; // y-axis starts at 0
 
     this.data = [];
 
@@ -85,6 +86,11 @@ class TimeSeriesChart {
       const absMax = Math.max(Math.abs(minVal), Math.abs(maxVal), 0.01);
       minVal = -absMax;
       maxVal = absMax;
+    }
+
+    if (this.zeroBased) {
+      minVal = 0;
+      maxVal = Math.max(maxVal, 1e-9);
     }
 
     // Add padding to range
@@ -243,8 +249,11 @@ class ChartsManager {
       lineColor: Utils.colors.accent,
       fillColor: Utils.colors.accentDim,
       label: 'Spread (BPS)',
-      formatValue: (v) => v.toFixed(2) + ' bps',
-      showZeroLine: false
+      formatValue: (v) => Utils.formatBps(v),
+      showZeroLine: false,
+      // Spread is never negative. Anchoring the axis at 0 keeps a constant
+      // one-tick spread flat instead of magnifying bps drift from price moves.
+      zeroBased: true
     });
 
     this.imbalanceChart = new TimeSeriesChart('imbalance-canvas', {

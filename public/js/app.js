@@ -160,7 +160,7 @@
 
     // Spread BPS
     if (data.spreadBps !== null && data.spreadBps !== undefined) {
-      hSpreadBps.textContent = data.spreadBps.toFixed(2) + ' bps';
+      hSpreadBps.textContent = Utils.formatBps(data.spreadBps);
     }
 
     // Imbalance

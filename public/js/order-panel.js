@@ -105,6 +105,21 @@ class OrderPanel {
       this.activeOrders.clear();
       this._renderActiveOrders();
     });
+
+    // A position in the old coin can't be valued at the new coin's price, and
+    // the old price must not be submitted on the new symbol (a 46,000 limit
+    // buy on DOGE would sweep the whole ask side). Close the position at the
+    // last mid of the old symbol, keeping its P&L, and clear the price.
+    this.socket.on('symbol-changed', () => {
+      if (this.netPosition !== 0 && this.currentMidPrice > 0) {
+        this.cashBalance += this.netPosition * this.currentMidPrice;
+        this._showNotification('Open position closed at the last mid price; P&L carried over', 'info');
+      }
+      this.netPosition = 0;
+      this.currentMidPrice = 0;
+      if (this.priceInput) this.priceInput.value = '';
+      this._updatePnLDisplay();
+    });
   }
 
   _shortId(id) {
