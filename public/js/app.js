@@ -123,6 +123,8 @@
 
     // Reset UI
     tradeTape.clear();
+    depthChart.reset();
+    orderBookView.reset();
     previousMidPrice = null;
 
     connectionStatus.className = 'connection-status disconnected';
@@ -155,7 +157,7 @@
 
     // Spread
     if (data.spread !== null && data.spread !== undefined) {
-      hSpread.textContent = '$' + Utils.formatPrice(data.spread);
+      hSpread.textContent = '$' + Utils.formatSpread(data.spread);
     }
 
     // Spread BPS

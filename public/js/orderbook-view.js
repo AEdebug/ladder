@@ -91,7 +91,7 @@ class OrderBookView {
    * Render the spread section between bids and asks
    */
   _renderSpread(data) {
-    const spreadVal = data.spread !== null ? Utils.formatPrice(data.spread) : '—';
+    const spreadVal = data.spread !== null && data.spread !== undefined ? Utils.formatSpread(data.spread) : '—';
     const bpsVal = data.spreadBps !== null && data.spreadBps !== undefined ? Utils.formatBps(data.spreadBps) : '';
 
     this.spreadContainer.innerHTML = `
@@ -110,6 +110,13 @@ class OrderBookView {
         spread.scrollIntoView({ block: 'center', behavior: 'auto' });
       }
     });
+  }
+
+  /** Forget the previous symbol's levels (flash state) and re-center on the next book. */
+  reset() {
+    this.previousBids.clear();
+    this.previousAsks.clear();
+    this.hasScrolledToCenter = false;
   }
 
   /**

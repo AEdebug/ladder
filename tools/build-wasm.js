@@ -48,6 +48,32 @@ function findEmxx() {
   return 'em++';  // rely on PATH (PATHEXT resolves the extension on Windows)
 }
 
+// em++ runs on Python (and Node). emsdk's activation script points it at the
+// copies emsdk bundles; when only $EMSDK is set, do the same here so the build
+// doesn't fall back to a missing system Python.
+function useBundledTools() {
+  if (!process.env.EMSDK) return;
+  const pick = (dir, ...rel) => {
+    const base = path.join(process.env.EMSDK, dir);
+    if (!fs.existsSync(base)) return null;
+    for (const v of fs.readdirSync(base).sort().reverse()) {
+      const p = path.join(base, v, ...rel);
+      if (fs.existsSync(p)) return p;
+    }
+    return null;
+  };
+  const exe = process.platform === 'win32' ? '.exe' : '';
+  if (!process.env.EMSDK_PYTHON) {
+    const py = pick('python', `python${exe}`) || pick('python', 'bin', 'python3');
+    if (py) process.env.EMSDK_PYTHON = py;
+  }
+  if (!process.env.EMSDK_NODE) {
+    const node = pick('node', 'bin', `node${exe}`);
+    if (node) process.env.EMSDK_NODE = node;
+  }
+}
+
+useBundledTools();
 const emxx = findEmxx();
 console.log(`> ${emxx} ${args.join(' ')}`);
 // A .bat (or bare name resolved through PATHEXT) needs a shell on Windows; a real .exe doesn't.

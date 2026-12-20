@@ -95,8 +95,10 @@ class MetricsEngine {
         if (w.count === 0) {
           w.mean = 0; w.m2 = 0;
         } else {
+          // Remove `oldest` from a mean over count + 1 samples (count was
+          // already decremented): ((n + 1) * mean - x) / n.
           const old_mean = w.mean;
-          w.mean = (w.count * w.mean - oldest) / w.count;
+          w.mean = ((w.count + 1) * old_mean - oldest) / w.count;
           w.m2 = w.m2 - (oldest - w.mean) * (oldest - old_mean);
         }
       }

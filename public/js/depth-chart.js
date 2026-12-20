@@ -35,6 +35,7 @@ class DepthChart {
     // Render loop
     this.animFrameId = null;
     this.isFirstData = true;
+    this.dirty = true;  // redraw only when data, size or hover changed
 
     this._setupCanvas();
     this._setupEvents();
@@ -52,6 +53,7 @@ class DepthChart {
     // Resize handling
     const resizeObserver = new ResizeObserver(() => {
       this._setupCanvas();
+      this.dirty = true;
     });
     resizeObserver.observe(this.canvas.parentElement);
 
@@ -61,12 +63,14 @@ class DepthChart {
       this.mouseX = e.clientX - rect.left;
       this.mouseY = e.clientY - rect.top;
       this.isHovering = true;
+      this.dirty = true;
     });
 
     this.canvas.addEventListener('mouseleave', () => {
       this.isHovering = false;
       this.mouseX = -1;
       this.mouseY = -1;
+      this.dirty = true;
     });
   }
 
@@ -92,12 +96,26 @@ class DepthChart {
     }
 
     this.animationProgress = 0;
+    this.dirty = true;
+  }
+
+  /** Forget the previous symbol's book so the next one doesn't animate in from it. */
+  reset() {
+    this.currentBids = [];
+    this.currentAsks = [];
+    this.targetBids = [];
+    this.targetAsks = [];
+    this.animationProgress = 1;
+    this.dirty = true;
   }
 
   _startRenderLoop() {
     const render = () => {
-      this._animate();
-      this._draw();
+      if (this.dirty || this.animationProgress < 1) {
+        this._animate();
+        this._draw();
+        this.dirty = false;
+      }
       this.animFrameId = requestAnimationFrame(render);
     };
     render();
@@ -214,30 +232,25 @@ class DepthChart {
     // Draw filled area
     ctx.beginPath();
 
-    if (side === 'bid') {
-      ctx.moveTo(points[0].x, baseline);
-      // Step-style line (horizontal then vertical) for bid side
-      for (let i = 0; i < points.length; i++) {
-        if (i === 0) {
-          ctx.lineTo(points[i].x, points[i].y);
-        } else {
-          ctx.lineTo(points[i].x, points[i - 1].y); // horizontal
-          ctx.lineTo(points[i].x, points[i].y);       // vertical
-        }
+    // Step shape. Bids are drawn lowest price first, and the bid volume
+    // available at price x is the total of every level at or above x, so the
+    // curve drops right after each level (vertical, then horizontal). Asks are
+    // drawn lowest first too, and the ask volume at x is the total of every
+    // level at or below x, so it rises at each level (horizontal, then vertical).
+    const stepTo = (i) => {
+      if (side === 'bid') {
+        ctx.lineTo(points[i - 1].x, points[i].y);
+        ctx.lineTo(points[i].x, points[i].y);
+      } else {
+        ctx.lineTo(points[i].x, points[i - 1].y);
+        ctx.lineTo(points[i].x, points[i].y);
       }
-      ctx.lineTo(points[points.length - 1].x, baseline);
-    } else {
-      ctx.moveTo(points[0].x, baseline);
-      for (let i = 0; i < points.length; i++) {
-        if (i === 0) {
-          ctx.lineTo(points[i].x, points[i].y);
-        } else {
-          ctx.lineTo(points[i].x, points[i - 1].y);
-          ctx.lineTo(points[i].x, points[i].y);
-        }
-      }
-      ctx.lineTo(points[points.length - 1].x, baseline);
-    }
+    };
+
+    ctx.moveTo(points[0].x, baseline);
+    ctx.lineTo(points[0].x, points[0].y);
+    for (let i = 1; i < points.length; i++) stepTo(i);
+    ctx.lineTo(points[points.length - 1].x, baseline);
 
     ctx.closePath();
 
@@ -250,14 +263,8 @@ class DepthChart {
 
     // Draw line on top
     ctx.beginPath();
-    for (let i = 0; i < points.length; i++) {
-      if (i === 0) {
-        ctx.moveTo(points[i].x, points[i].y);
-      } else {
-        ctx.lineTo(points[i].x, points[i - 1].y);
-        ctx.lineTo(points[i].x, points[i].y);
-      }
-    }
+    ctx.moveTo(points[0].x, points[0].y);
+    for (let i = 1; i < points.length; i++) stepTo(i);
     ctx.strokeStyle = lineColor;
     ctx.lineWidth = 1.5;
     ctx.stroke();
@@ -289,12 +296,12 @@ class DepthChart {
   _drawPriceAxis(ctx, padding, chartW, chartH, minPrice, maxPrice) {
     ctx.fillStyle = Utils.colors.textMuted;
     ctx.font = '10px "JetBrains Mono"';
-    ctx.textAlign = 'center';
-
     const steps = 5;
     for (let i = 0; i <= steps; i++) {
       const price = minPrice + (maxPrice - minPrice) * (i / steps);
       const x = padding.left + (chartW / steps) * i;
+      // Edge labels are anchored inward so they aren't clipped by the canvas.
+      ctx.textAlign = i === 0 ? 'left' : i === steps ? 'right' : 'center';
       ctx.fillText(Utils.formatPrice(price), x, padding.top + chartH + 16);
     }
   }

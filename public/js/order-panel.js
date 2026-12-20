@@ -166,9 +166,11 @@ class OrderPanel {
     const mtmValue = this.cashBalance + (this.netPosition * this.currentMidPrice);
     this.totalPnL = mtmValue - this.startBalance;
 
-    this.pnlDisplay.textContent = (this.totalPnL >= 0 ? '+$' : '-$') + Math.abs(this.totalPnL).toFixed(2);
-    this.pnlDisplay.style.color = this.totalPnL > 0 ? 'var(--green)' 
-      : this.totalPnL < 0 ? 'var(--red)' 
+    // Round before choosing the sign, so -0.004 shows as $0.00, not "-$0.00".
+    const cents = Math.round(this.totalPnL * 100);
+    this.pnlDisplay.textContent = (cents > 0 ? '+$' : cents < 0 ? '-$' : '$') + (Math.abs(cents) / 100).toFixed(2);
+    this.pnlDisplay.style.color = cents > 0 ? 'var(--green)'
+      : cents < 0 ? 'var(--red)'
       : 'var(--text-secondary)';
   }
 

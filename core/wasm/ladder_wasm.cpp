@@ -5,6 +5,7 @@
 // that JS reads in one pass afterwards (public/js/engine/wasm-engine.js). This
 // avoids a JS<->WASM call per event. IDs, prices and quantities cross the
 // boundary as doubles, which represent every integer below 2^53 exactly.
+#include <cmath>
 #include <cstdint>
 #include <memory>
 #include <vector>
@@ -58,8 +59,16 @@ BufferListener g_listener;
 std::unique_ptr<OrderBook<BufferListener>> g_book;
 std::vector<double> g_depth;
 
-inline OrderId id_of(double v) { return static_cast<OrderId>(v); }
-inline std::int64_t int_of(double v) { return static_cast<std::int64_t>(v); }
+// Converting a NaN, infinite or out-of-range double to an integer is undefined
+// behaviour in C++, so values from JS are checked first. Like the JS engine
+// (Number.isSafeInteger), only whole numbers below 2^53 are accepted: bad IDs
+// map to kInvalidOrderId and bad prices/quantities to -1, which the book rejects.
+constexpr double kMaxExact = 9007199254740992.0;  // 2^53
+inline bool is_safe_integer(double v) { return v > -kMaxExact && v < kMaxExact && std::trunc(v) == v; }
+inline OrderId id_of(double v) {
+  return (v >= 0 && is_safe_integer(v)) ? static_cast<OrderId>(v) : kInvalidOrderId;
+}
+inline std::int64_t int_of(double v) { return is_safe_integer(v) ? static_cast<std::int64_t>(v) : -1; }
 inline Side side_of(int v) { return v == 0 ? Side::Buy : Side::Sell; }
 
 }  // namespace

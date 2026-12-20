@@ -19,6 +19,18 @@ const Utils = {
   },
 
   /**
+   * Format a price difference such as the spread: exact to 8 decimals with
+   * trailing zeros dropped (0.01 → "0.01", 0.00001 → "0.00001"), rather than
+   * formatPrice's 6 fixed decimals for anything under 1 ("0.010000").
+   */
+  formatSpread(spread) {
+    if (spread === null || spread === undefined || isNaN(spread)) return '—';
+    const s = parseFloat(spread);
+    if (s >= 1000) return Utils.formatPrice(s);
+    return s.toFixed(8).replace(/\.?0+$/, '');
+  },
+
+  /**
    * Format quantity (volume)
    */
   formatQty(qty, decimals = 5) {

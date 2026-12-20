@@ -9,6 +9,7 @@
 'use strict';
 
 const express = require('express');
+const fs = require('fs');
 const path = require('path');
 
 const PORT = process.env.PORT || 3000;
@@ -18,5 +19,7 @@ app.use(express.static(path.join(__dirname, '..', 'public')));
 
 app.listen(PORT, () => {
   console.log(`Ladder running at http://localhost:${PORT}`);
-  console.log('Tip: run `npm run build:wasm` (needs emsdk) to enable the C++ engine in the browser.');
+  if (!fs.existsSync(path.join(__dirname, '..', 'public', 'js', 'engine', 'ladder-core.js'))) {
+    console.log('Tip: run `npm run build:wasm` (needs emsdk) to enable the C++ engine in the browser.');
+  }
 });
