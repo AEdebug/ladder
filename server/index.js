@@ -59,6 +59,11 @@ const metrics = new MetricsEngine({ historySize: 600 });
 // ─────────────────────────────────────────────────────────────
 
 app.use(express.static(path.join(__dirname, '..', 'public')));
+// The same engine files are also served to the browser (used by the static /
+// GitHub Pages build, where there is no server).
+app.get('/js/engine/:file(orderbook-engine.js|metrics.js)', (req, res) => {
+  res.sendFile(path.join(__dirname, req.params.file));
+});
 app.use(express.json());
 
 // API endpoint for supported symbols

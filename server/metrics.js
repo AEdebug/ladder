@@ -251,4 +251,7 @@ class MetricsEngine {
    */
 }
 
-module.exports = { MetricsEngine };
+// Works in Node (require) and in the browser (plain <script> globals).
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = { MetricsEngine };
+}

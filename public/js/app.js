@@ -28,12 +28,12 @@
   // ── Price tracking for up/down coloring ──
   let previousMidPrice = null;
 
-  // ── Socket.IO Connection ──
-  const socket = io({
-    reconnection: true,
-    reconnectionAttempts: 50,
-    reconnectionDelay: 1000
-  });
+  // ── Backend Connection ──
+  // Served by the Node server → talk to it over Socket.IO.
+  // Static host (GitHub Pages) → no server, so run the engine in the browser.
+  const socket = typeof io === 'function'
+    ? io({ reconnection: true, reconnectionAttempts: 50, reconnectionDelay: 1000 })
+    : new LocalBackend();
 
   // ── Initialize Simulation Panel ──
   const orderPanel = new OrderPanel(socket);

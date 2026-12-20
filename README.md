@@ -8,7 +8,13 @@ A real-time limit order book simulator and visualizer. Ladder connects to Binanc
 <!-- TODO: add a screenshot or short GIF of the dashboard here once hosted -->
 <!-- ![Dashboard screenshot](docs/screenshot.png) -->
 
-**Live demo:** (https://real-time-order-book-simulator-visualizer.onrender.com)
+**Live demo:** [aedebug.github.io/ladder](https://aedebug.github.io/ladder/)
+
+## Deployment
+
+The live demo is hosted free on **GitHub Pages**. There is no server to keep running: on a static host, the browser loads the same `OrderBookEngine` and `MetricsEngine` used by the Node server and connects directly to Binance's public WebSocket (`public/js/local-backend.js`). Every push to `main` runs the tests and redeploys through `.github/workflows/pages.yml`.
+
+Run locally with `npm start` and the dashboard uses the Node/Socket.IO backend instead. The frontend detects which mode it is in automatically.
 
 ## Features
 

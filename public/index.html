@@ -223,8 +223,12 @@
   </div>
 </div>
 
-<!-- Socket.IO -->
-<script src="/socket.io/socket.io.js"></script>
+<!-- Socket.IO (only exists when served by the Node server; 404s harmlessly on static hosts) -->
+<script src="socket.io/socket.io.js"></script>
+<!-- In-browser engine (used on static hosting such as GitHub Pages) -->
+<script src="js/engine/orderbook-engine.js"></script>
+<script src="js/engine/metrics.js"></script>
+<script src="js/local-backend.js"></script>
 <!-- App Modules -->
 <script src="js/utils.js"></script>
 <script src="js/orderbook-view.js"></script>
