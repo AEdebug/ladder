@@ -63,7 +63,7 @@ class MetricsEngine {
 
   /**
    * Record a new order book snapshot and calculate metrics
-   * @param {Object} snapshot — from OrderBookEngine.getSnapshot()
+   * @param {Object} snapshot — { bestBid, bestAsk, spread, midPrice, spreadBps, imbalance }
    */
   recordSnapshot(snapshot) {
     const now = Date.now();

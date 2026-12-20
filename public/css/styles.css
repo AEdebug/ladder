@@ -896,6 +896,18 @@ body {
   flex: 1;
 }
 
+.order-queue {
+  display: block;
+  font-size: 10px;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+
+.engine-selector select {
+  color: var(--accent);
+  font-size: 12px;
+}
+
 .cancel-btn {
   display: flex;
   align-items: center;

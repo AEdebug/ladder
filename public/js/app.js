@@ -28,12 +28,23 @@
   // ── Price tracking for up/down coloring ──
   let previousMidPrice = null;
 
-  // ── Backend Connection ──
-  // Served by the Node server → talk to it over Socket.IO.
-  // Static host (GitHub Pages) → no server, so run the engine in the browser.
-  const socket = typeof io === 'function'
-    ? io({ reconnection: true, reconnectionAttempts: 50, reconnectionDelay: 1000 })
-    : new LocalBackend();
+  // ── Backend ──
+  // Everything runs in the browser: Binance feed -> synthesizer -> matching
+  // engine (C++ via WebAssembly, or JavaScript) -> these views.
+  const socket = new LocalBackend();
+
+  // ── Engine selector ──
+  const engineSelect = document.getElementById('engine-select');
+  const bookBadge = document.getElementById('book-levels');
+  socket.on('engine-info', (info) => {
+    const wasmOption = engineSelect.querySelector('option[value="wasm"]');
+    wasmOption.disabled = !info.wasmAvailable;
+    if (!info.wasmAvailable) wasmOption.textContent = 'C++ · WASM (not built)';
+    engineSelect.value = info.active;
+  });
+  engineSelect.addEventListener('change', (e) => {
+    socket.emit('change-engine', { engine: e.target.value });
+  });
 
   // ── Initialize Simulation Panel ──
   const orderPanel = new OrderPanel(socket);
@@ -84,6 +95,13 @@
     // Update analytics charts
     if (data.metricsHistory || data.metrics) {
       charts.update(data.metricsHistory, data.metrics);
+    }
+
+    // Which engine is matching, and how much is in it
+    if (data.engine) {
+      const short = data.engine.kind === 'wasm' ? 'C++ · WASM' : 'JS';
+      bookBadge.textContent = `${short} · ${data.engine.orders.toLocaleString()} orders`;
+      bookBadge.title = `${data.engine.name} engine: ${data.engine.orders} resting orders across ${data.engine.levels} price levels, ${data.engine.trades.toLocaleString()} trades matched`;
     }
 
     // Update page title

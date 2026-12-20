@@ -1,50 +1,43 @@
 /**
- * LocalBackend — runs the whole Ladder backend inside the browser.
+ * LocalBackend — the whole Ladder pipeline, running in the browser.
  *
- * Used when the dashboard is served as a static site (e.g. GitHub Pages)
- * with no Node server behind it. It connects straight to Binance's public
- * market-data WebSocket, feeds the same OrderBookEngine and MetricsEngine the
- * server uses, and exposes a tiny Socket.IO-compatible `on` / `emit` API so the
- * UI modules don't need to know which backend they're talking to.
+ *   Binance WebSocket (depth20@100ms + trades)
+ *     -> L2Synthesizer (aggregated levels -> individual orders)
+ *     -> matching engine: C++ core compiled to WebAssembly, or the JS engine
+ *     -> UI (book, depth chart, metrics, the user's simulated orders)
  *
- * Each visitor gets their own feed, book and simulated orders, so one person
- * switching symbols or placing orders never affects anyone else.
+ * The user's orders go into the same engine as the synthesized market
+ * liquidity, so they get a real queue position, trade against real resting
+ * size and fill when real trade prints reach them.
+ *
+ * Exposes a small Socket.IO-style on/emit API so the UI modules stay decoupled.
  */
 
 class LocalBackend {
   constructor(options = {}) {
     this.symbol = (options.symbol || 'btcusdt').toLowerCase();
     this.updateIntervalMs = options.updateIntervalMs || 200;
-
-    // Binance's market-data-only endpoint first; Binance.US as a fallback for
-    // visitors in regions where the global endpoint is blocked.
-    this.endpoints = options.endpoints || [
-      'wss://data-stream.binance.vision',
-      'wss://stream.binance.us:9443'
-    ];
+    this.endpoints = options.endpoints || ['wss://data-stream.binance.vision', 'wss://stream.binance.us:9443'];
     this.endpointIndex = 0;
+    this.supportedSymbols = ['btcusdt', 'ethusdt', 'bnbusdt', 'solusdt', 'xrpusdt', 'adausdt', 'dogeusdt', 'avaxusdt', 'dotusdt', 'linkusdt'];
 
-    this.supportedSymbols = [
-      'btcusdt', 'ethusdt', 'bnbusdt', 'solusdt', 'xrpusdt',
-      'adausdt', 'dogeusdt', 'avaxusdt', 'dotusdt', 'linkusdt'
-    ];
+    this.USER = 1;              // owner ID of the person using the demo
+    this.nextUserId = 1e12;     // user order IDs live in their own range
 
     this._handlers = {};
     this.ws = null;
     this.isConnected = false;
     this.reconnectAttempts = 0;
-    this._receivedOnThisSocket = false;
     this._reconnectTimer = null;
+    this._receivedOnThisSocket = false;
 
-    this.orderBook = new OrderBookEngine(this.symbol.toUpperCase());
+    this.wasm = null;
+    this.engineKind = null;
     this.metrics = new MetricsEngine({ historySize: 600 });
+    this.recentTrades = [];
+    this.updateCount = 0;
 
-    // Let the caller attach handlers before anything fires.
-    setTimeout(() => {
-      this._fire('connect');
-      this._connectFeed();
-      this._startUpdateLoop();
-    }, 0);
+    setTimeout(() => this._start(), 0);  // let the UI attach handlers first
   }
 
   // ── Socket.IO-style API ──────────────────────────────────
@@ -59,6 +52,7 @@ class LocalBackend {
       case 'place-order': return this._placeOrder(data);
       case 'cancel-order': return this._cancelOrder(data);
       case 'change-symbol': return this._changeSymbol(data);
+      case 'change-engine': return this._changeEngine(data);
     }
   }
 
@@ -68,12 +62,67 @@ class LocalBackend {
     }
   }
 
+  // ── Startup and engine selection ─────────────────────────
+
+  async _start() {
+    this._fire('connect');
+    this.wasm = await loadLadderCore();
+    this._buildPipeline(this.wasm ? 'wasm' : 'js');
+    this._connectFeed();
+    setInterval(() => this._pushUpdate(), this.updateIntervalMs);
+  }
+
+  /** (Re)create engine + synthesizer. The book refills from the next snapshot (~100 ms). */
+  _buildPipeline(kind) {
+    if (kind === 'wasm' && !this.wasm) kind = 'js';
+    this.engineKind = kind;
+    this.userOrders = new Map();
+    this.engineTrades = 0;
+    this._pendingFills = null;
+
+    const listener = {
+      onTrade: (taker, maker, price, qty, takerSide, takerOwner, makerOwner) => {
+        this.engineTrades++;
+        this.synth.onFill(maker, qty);
+        this.synth.onFill(taker, qty);
+        if (makerOwner === this.USER) this._userFill(maker, takerSide ^ 1, price, qty);
+        if (takerOwner === this.USER) this._userFill(taker, takerSide, price, qty);
+      },
+      onCancel: (id, remaining, reason) => {
+        if (!this.userOrders.has(id)) return;
+        this.userOrders.delete(id);
+        this._fire('order-cancelled', { success: true, orderId: id, reason });
+      },
+    };
+    const options = { maxOrders: 1 << 16, selfMatch: SelfMatchPolicy.CancelIncoming, listener };
+    this.engine = kind === 'wasm' ? new WasmEngine(this.wasm, options) : new MatchingEngine(options);
+
+    this.synth = new L2Synthesizer({
+      submit: (e) => {
+        switch (e.type) {
+          case 1: this.engine.addLimit(e.id, e.owner, e.side, e.price, e.qty, e.ts); break;
+          case 2: this.engine.addMarket(e.id, e.owner, e.side, e.qty, e.price, e.ts); break;
+          case 3: this.engine.cancel(e.id); break;
+          case 4: this.engine.modify(e.id, e.price, e.qty, e.ts); break;
+        }
+      },
+    });
+
+    this._fire('engine-info', { active: kind, name: this.engine.name, wasmAvailable: !!this.wasm });
+    this._fire('orders-reset');
+  }
+
+  _changeEngine(data) {
+    const kind = data && data.engine === 'wasm' ? 'wasm' : 'js';
+    if (kind === this.engineKind) return;
+    this._buildPipeline(kind);
+  }
+
   // ── Binance feed ─────────────────────────────────────────
 
   _connectFeed() {
     const base = this.endpoints[this.endpointIndex];
-    const streams = `${this.symbol}@depth20@100ms/${this.symbol}@trade`;
-    const ws = new WebSocket(`${base}/stream?streams=${streams}`);
+    const ws = new WebSocket(`${base}/stream?streams=${this.symbol}@depth20@100ms/${this.symbol}@trade`);
     this.ws = ws;
     this._receivedOnThisSocket = false;
 
@@ -83,7 +132,6 @@ class LocalBackend {
       this.reconnectAttempts = 0;
       this._fire('feed-status', { connected: true, symbol: this.symbol });
     };
-
     ws.onmessage = (event) => {
       if (ws !== this.ws) return;
       this._receivedOnThisSocket = true;
@@ -93,26 +141,16 @@ class LocalBackend {
       if (msg.stream.includes('@depth')) this._onDepth(msg.data);
       else if (msg.stream.includes('@trade')) this._onTrade(msg.data);
     };
-
     ws.onclose = () => {
-      if (ws !== this.ws) return; // superseded by a symbol switch
+      if (ws !== this.ws) return;
       this.isConnected = false;
-      // Never got data from this endpoint? Try the next one.
-      if (!this._receivedOnThisSocket) {
-        this.endpointIndex = (this.endpointIndex + 1) % this.endpoints.length;
-      }
+      if (!this._receivedOnThisSocket) this.endpointIndex = (this.endpointIndex + 1) % this.endpoints.length;
       this._fire('feed-status', { connected: false, symbol: this.symbol, error: 'Reconnecting…' });
-      this._scheduleReconnect();
+      clearTimeout(this._reconnectTimer);
+      this.reconnectAttempts++;
+      this._reconnectTimer = setTimeout(() => this._connectFeed(), Math.min(1000 * 2 ** (this.reconnectAttempts - 1), 30000));
     };
-
-    ws.onerror = () => { /* onclose follows and handles reconnect */ };
-  }
-
-  _scheduleReconnect() {
-    clearTimeout(this._reconnectTimer);
-    this.reconnectAttempts++;
-    const delay = Math.min(1000 * Math.pow(2, this.reconnectAttempts - 1), 30000);
-    this._reconnectTimer = setTimeout(() => this._connectFeed(), delay);
+    ws.onerror = () => {};
   }
 
   _closeFeed() {
@@ -124,85 +162,163 @@ class LocalBackend {
   }
 
   _onDepth(data) {
-    const start = performance.now();
-    this.orderBook.updateFromBinance(data.bids || [], data.asks || []);
-    this.metrics.recordSnapshot(this.orderBook.getSnapshot());
-    this.metrics.recordLatency((performance.now() - start) * 1000); // ms → µs
+    const toLevels = (rows) => (rows || []).map(([p, q]) => [parseFixed(p), parseFixed(q)]).filter(([, q]) => q > 0);
+    const bids = toLevels(data.bids);
+    const asks = toLevels(data.asks);
+    const ts = Date.now() * 1000;
+    const t0 = performance.now();
+    this.synth.applyDepth(bids, asks, ts);
+    const us = (performance.now() - t0) * 1000;
+    this.updateCount++;
+    this.metrics.recordSnapshot(this._bookStats());
+    this.metrics.recordLatency(us);
   }
 
   _onTrade(data) {
-    const trade = {
-      tradeId: data.t,
-      price: data.p,
-      quantity: data.q,
-      isBuyerMaker: data.m,
-      timestamp: data.T || Date.now()
+    if (this.updateCount === 0) return;  // wait for a book before replaying prints
+    const side = data.m ? 'sell' : 'buy';
+    const price = parseFloat(data.p);
+    const quantity = parseFloat(data.q);
+    const trade = { price, quantity, side, timestamp: data.T || Date.now() };
+
+    this.recentTrades.unshift(trade);
+    if (this.recentTrades.length > 50) this.recentTrades.length = 50;
+    this.metrics.recordTrade({ price, quantity, side });
+    this._fire('trade', trade);
+
+    // The print becomes a market order in our engine (it may fill the user's order).
+    this.synth.applyTrade(parseFixed(data.p), parseFixed(data.q), data.m ? 1 : 0, Date.now() * 1000);
+  }
+
+  // ── Snapshots for the UI ─────────────────────────────────
+
+  _bookStats() {
+    const bid = this.engine.bestBid();
+    const ask = this.engine.bestAsk();
+    const bestBid = bid ? toNumber(bid) : null;
+    const bestAsk = ask ? toNumber(ask) : null;
+    const spread = bestBid !== null && bestAsk !== null ? bestAsk - bestBid : null;
+    const midPrice = spread !== null ? (bestBid + bestAsk) / 2 : null;
+    const top = (side) => this.engine.depth(side, 5).reduce((s, l) => s + l.qty, 0);
+    const b5 = top(0), a5 = top(1);
+    return {
+      bestBid, bestAsk, spread, midPrice,
+      spreadBps: spread !== null && midPrice ? (spread / midPrice) * 10000 : null,
+      imbalance: b5 + a5 > 0 ? (b5 - a5) / (b5 + a5) : null,
     };
-    const side = trade.isBuyerMaker ? 'sell' : 'buy';
+  }
 
-    this.orderBook.recordTrade(trade);
-    this.metrics.recordTrade({ price: trade.price, quantity: trade.quantity, side });
-
-    this._fire('trade', {
-      price: parseFloat(trade.price),
-      quantity: parseFloat(trade.quantity),
-      side,
-      timestamp: trade.timestamp
+  _side(side) {
+    let cum = 0;
+    return this.engine.depth(side, 20).map((l) => {
+      const quantity = toNumber(l.qty);
+      cum += quantity;
+      return { price: toNumber(l.price), quantity, total: cum, count: l.count };
     });
   }
 
-  // ── Throttled UI updates (5 fps) ─────────────────────────
-
-  _startUpdateLoop() {
-    setInterval(() => {
-      if (document.hidden) return; // don't burn CPU in background tabs
-      this._fire('orderbook-update', {
-        ...this.orderBook.getSnapshot(),
-        metrics: this.metrics.getLatestMetrics(),
-        metricsHistory: this.metrics.getAllHistory(200)
+  _pushUpdate() {
+    if (document.hidden || !this.engine || this.updateCount === 0) return;
+    const simulatedOrders = [];
+    for (const o of this.userOrders.values()) {
+      const ahead = this.engine.queueAhead(o.id);
+      simulatedOrders.push({
+        id: o.id, side: o.side, type: o.type, price: toNumber(o.price),
+        quantity: toNumber(o.qty), remainingQty: toNumber(o.remaining), filledQty: toNumber(o.qty - o.remaining),
+        status: o.remaining < o.qty ? 'partial' : 'open', queueAhead: ahead >= 0 ? toNumber(ahead) : null,
+        timestamp: o.timestamp,
       });
-    }, this.updateIntervalMs);
+    }
+    this._fire('orderbook-update', {
+      symbol: this.symbol.toUpperCase(),
+      ...this._bookStats(),
+      bids: this._side(0),
+      asks: this._side(1),
+      updateCount: this.updateCount,
+      recentTrades: this.recentTrades,
+      simulatedOrders,
+      engine: {
+        kind: this.engineKind, name: this.engine.name,
+        orders: this.engine.orderCount(), levels: this.engine.levelCount(0) + this.engine.levelCount(1),
+        trades: this.engineTrades,
+      },
+      metrics: this.metrics.getLatestMetrics(),
+      metricsHistory: this.metrics.getAllHistory(200),
+    });
   }
 
-  // ── Simulated orders ─────────────────────────────────────
+  // ── The user's simulated orders ──────────────────────────
+
+  _userFill(id, side, price, qty) {
+    const fill = { orderId: id, side: side === 0 ? 'buy' : 'sell', price: toNumber(price), quantity: toNumber(qty), timestamp: Date.now() };
+    const o = this.userOrders.get(id);
+    if (o) {
+      o.remaining -= qty;
+      if (o.remaining <= 0) this.userOrders.delete(id);
+    }
+    if (this._pendingFills) this._pendingFills.push(fill);
+    this._fire('fill', { ...fill, resting: !this._pendingFills });
+  }
 
   _placeOrder(data) {
+    const fail = (error) => this._fire('order-result', { success: false, error });
+    if (!this.engine || this.updateCount === 0) return fail('Waiting for market data');
+    const side = data && data.side === 'sell' ? 1 : data && data.side === 'buy' ? 0 : -1;
+    const type = data && data.type;
+    if (side < 0) return fail('Invalid side');
+    if (type !== 'market' && type !== 'limit') return fail('Invalid order type');
+    let qty, price = 0;
     try {
-      const side = data && data.side;
-      const type = data && data.type;
-      const quantity = Number(data && data.quantity);
+      qty = fromNumber(data.quantity);
+      if (type === 'limit') price = fromNumber(data.price);
+    } catch { return fail('Invalid number'); }
+    if (!(qty > 0)) return fail('Quantity must be positive');
+    if (type === 'limit' && !(price > 0)) return fail('Price must be positive');
 
-      if (side !== 'buy' && side !== 'sell') throw new Error('Invalid order side: must be "buy" or "sell"');
-      if (type !== 'market' && type !== 'limit') throw new Error('Invalid order type: must be "market" or "limit"');
-      if (!Number.isFinite(quantity) || quantity <= 0) throw new Error('Invalid quantity: must be a positive number');
-
-      let result;
-      if (type === 'market') {
-        result = this.orderBook.placeMarketOrder(side, quantity);
-      } else {
-        const price = Number(data.price);
-        if (!Number.isFinite(price) || price <= 0) throw new Error('Invalid price: must be a positive number');
-        result = this.orderBook.placeLimitOrder(side, price, quantity);
-      }
-
-      const o = result.order;
-      this._fire('order-result', {
-        success: true,
-        order: {
-          id: o.id, side: o.side, price: o.price, quantity: o.quantity,
-          remainingQty: o.remainingQty, status: o.status, type: o.type
-        },
-        fills: result.fills
-      });
-    } catch (err) {
-      this._fire('order-result', { success: false, error: err.message });
+    const id = this.nextUserId++;
+    const ts = Date.now() * 1000;
+    if (type === 'limit') {
+      // Registered first so fills during matching find it.
+      this.userOrders.set(id, { id, side: side === 0 ? 'buy' : 'sell', type, price, qty, remaining: qty, timestamp: Date.now() });
     }
+    this._pendingFills = [];
+    let ok;
+    let cancelledReason = null;
+    const onCancel = (e) => { if (e.orderId === id) cancelledReason = e.reason; };
+    this.on('order-cancelled', onCancel);
+    ok = type === 'limit'
+      ? this.engine.addLimit(id, this.USER, side, price, qty, ts)
+      : this.engine.addMarket(id, this.USER, side, qty, 0, ts);
+    this._handlers['order-cancelled'] = this._handlers['order-cancelled'].filter((h) => h !== onCancel);
+    const fills = this._pendingFills;
+    this._pendingFills = null;
+
+    if (!ok) {
+      this.userOrders.delete(id);
+      return fail('Rejected by engine');
+    }
+    const filled = fills.reduce((s, f) => s + fromNumber(f.quantity), 0);
+    const resting = this.userOrders.has(id);
+    const status = filled >= qty ? 'filled' : resting ? (filled > 0 ? 'partial' : 'open') : (filled > 0 ? 'partial-cancelled' : 'cancelled');
+    this._fire('order-result', {
+      success: true,
+      order: {
+        id, side: side === 0 ? 'buy' : 'sell', type, status,
+        price: type === 'limit' ? toNumber(price) : (fills[0] ? fills[0].price : null),
+        quantity: toNumber(qty), remainingQty: toNumber(qty - filled),
+        selfMatch: cancelledReason === CancelReason.SelfMatch,
+      },
+      fills,
+    });
   }
 
   _cancelOrder(data) {
-    const orderId = Number(data && data.orderId);
-    const order = Number.isFinite(orderId) ? this.orderBook.cancelOrder(orderId) : null;
-    this._fire('order-cancelled', { success: !!order, orderId });
+    const id = Number(data && data.orderId);
+    if (!this.userOrders.has(id)) {
+      this._fire('order-cancelled', { success: false, orderId: id });
+      return;
+    }
+    this.engine.cancel(id);  // onCancel fires 'order-cancelled'
   }
 
   _changeSymbol(data) {
@@ -214,8 +330,10 @@ class LocalBackend {
     this._closeFeed();
     this.symbol = next;
     this.reconnectAttempts = 0;
-    this.orderBook = new OrderBookEngine(next.toUpperCase());
+    this.updateCount = 0;
+    this.recentTrades = [];
     this.metrics = new MetricsEngine({ historySize: 600 });
+    this._buildPipeline(this.engineKind);
     this._connectFeed();
     this._fire('symbol-changed', { symbol: next });
   }

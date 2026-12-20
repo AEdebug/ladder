@@ -87,14 +87,49 @@ class OrderPanel {
       }
     });
 
-    // Order cancelled
+    // Order cancelled (by the user, or by self-match prevention)
     this.socket.on('order-cancelled', (result) => {
       if (result.success) {
         this.activeOrders.delete(result.orderId);
         this._renderActiveOrders();
-        this._showNotification(`Order #${result.orderId} cancelled`, 'info');
+        const why = result.reason === 3 ? ' (self-match prevented)' : '';
+        this._showNotification(`Order #${this._shortId(result.orderId)} cancelled${why}`, 'info');
       }
     });
+
+    // Every fill of one of our orders, immediate or later, drives position and P&L.
+    this.socket.on('fill', (fill) => this.onFill(fill));
+
+    // Engine switched or symbol changed: the book was rebuilt and our orders are gone.
+    this.socket.on('orders-reset', () => {
+      this.activeOrders.clear();
+      this._renderActiveOrders();
+    });
+  }
+
+  _shortId(id) {
+    return String(id - 1e12 + 1);
+  }
+
+  onFill(fill) {
+    this.fills.unshift(fill);
+    if (this.fills.length > 20) this.fills.length = 20;
+    const value = fill.price * fill.quantity;
+    if (fill.side === 'buy') {
+      this.netPosition += fill.quantity;
+      this.cashBalance -= value;
+    } else {
+      this.netPosition -= fill.quantity;
+      this.cashBalance += value;
+    }
+    if (fill.resting) {
+      this._showNotification(
+        `Order #${this._shortId(fill.orderId)}: ${fill.side.toUpperCase()} ${Utils.formatQty(fill.quantity)} filled @ ${Utils.formatPrice(fill.price)}`,
+        fill.side === 'buy' ? 'success-buy' : 'success-sell'
+      );
+    }
+    this._updatePnLDisplay();
+    this._renderFills();
   }
 
   updateMidPrice(midPrice) {
@@ -141,8 +176,8 @@ class OrderPanel {
         this._showNotification('Enter a valid price', 'error');
         return;
       }
-      // Enforce realistic tick size (0.01 for BTCUSDT)
-      price = Math.round(price * 100) / 100;
+      // The engine works in exact 8-decimal fixed point, so any price the
+      // exchange could quote (0.01 for BTC, 0.00001 for DOGE) is accepted as-is.
       orderData.price = price;
     }
 
@@ -154,40 +189,29 @@ class OrderPanel {
   }
 
   _onOrderPlaced(order, fills) {
-    if (order.status === 'filled') {
-      this._showNotification(
-        `${order.side.toUpperCase()} ${order.quantity} filled @ ${Utils.formatPrice(order.price || fills[0]?.price)}`,
-        order.side === 'buy' ? 'success-buy' : 'success-sell'
-      );
+    // Position and P&L are updated from the 'fill' events; this only reports.
+    const n = this._shortId(order.id);
+    const avg = fills.length
+      ? fills.reduce((s, f) => s + f.price * f.quantity, 0) / fills.reduce((s, f) => s + f.quantity, 0)
+      : null;
+    const kind = order.side === 'buy' ? 'success-buy' : 'success-sell';
+    if (order.selfMatch) {
+      this._showNotification(`Order #${n} cancelled: it would have traded with your own order`, 'info');
+    } else if (order.status === 'filled') {
+      this._showNotification(`${order.side.toUpperCase()} ${order.quantity} filled @ ${Utils.formatPrice(avg)} avg`, kind);
     } else if (order.status === 'partial') {
       this.activeOrders.set(order.id, order);
-      this._showNotification(`Order #${order.id} partially filled`, 'info');
+      this._showNotification(`Order #${n} partially filled, rest is queued`, 'info');
+    } else if (order.status === 'partial-cancelled') {
+      this._showNotification(`Market order filled ${Utils.formatQty(order.quantity - order.remainingQty)} @ ${Utils.formatPrice(avg)}; book ran out`, kind);
+    } else if (order.status === 'cancelled') {
+      this._showNotification('Market order found no liquidity', 'error');
     } else {
       this.activeOrders.set(order.id, order);
-      this._showNotification(`Order #${order.id} placed`, 'info');
+      this._showNotification(`Order #${n} queued in the book`, 'info');
     }
 
-    // Record fills and update P&L
-    for (const fill of fills) {
-      this.fills.unshift(fill);
-
-      const fillVal = fill.price * fill.quantity;
-      if (order.side === 'buy') {
-        this.netPosition += fill.quantity;
-        this.cashBalance -= fillVal;
-      } else {
-        this.netPosition -= fill.quantity;
-        this.cashBalance += fillVal;
-      }
-    }
-    
-    if (this.fills.length > 20) this.fills.length = 20;
-
-    this._updatePnLDisplay();
     this._renderActiveOrders();
-    this._renderFills();
-
-    // Clear inputs
     this.qtyInput.value = '';
   }
 
@@ -205,7 +229,10 @@ class OrderPanel {
     this.ordersContainer.innerHTML = orders.map(o => `
       <div class="active-order ${o.side}">
         <span class="order-side">${o.side.toUpperCase()}</span>
-        <span class="order-detail">${Utils.formatQty(o.remainingQty)} @ ${Utils.formatPrice(o.price)}</span>
+        <span class="order-detail">${Utils.formatQty(o.remainingQty)} @ ${Utils.formatPrice(o.price)}${
+          o.queueAhead !== null && o.queueAhead !== undefined
+            ? `<span class="order-queue" title="Quantity queued ahead of this order at its price">${Utils.formatQty(o.queueAhead)} ahead</span>`
+            : ''}</span>
         <button class="cancel-btn" data-id="${o.id}" aria-label="Cancel order">
           <svg width="10" height="10" viewBox="0 0 10 10" fill="none"><path d="M1 1L9 9M9 1L1 9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
         </button>

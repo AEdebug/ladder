@@ -2,3 +2,11 @@ node_modules/
 .env
 .DS_Store
 *.log
+
+# Ladder Core build output
+core/build/
+core/build-*/
+# WebAssembly build of the C++ core (built by CI: npm run build:wasm)
+public/js/engine/ladder-core.js
+# Generated benchmark workloads (regenerated deterministically from a seed)
+data/synthetic-*.ldr

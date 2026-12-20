@@ -5,25 +5,86 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
+
+env:
+  EMSDK_VERSION: 7.0.5
 
 jobs:
-  test:
+  js:
+    name: JS engine (Node ${{ matrix.node }})
     runs-on: ubuntu-latest
-
     strategy:
       matrix:
-        node-version: [18.x, 20.x]
-
+        node: [20.x, 22.x]
     steps:
       - uses: actions/checkout@v4
-
-      - name: Use Node.js ${{ matrix.node-version }}
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: ${{ matrix.node-version }}
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - run: npm test
 
-      - name: Install dependencies
-        run: npm install
+  core:
+    name: C++ core (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: gcc, os: ubuntu-latest, cxx: g++ }
+          - { name: clang, os: ubuntu-latest, cxx: clang++ }
+          - { name: msvc, os: windows-latest, cxx: '' }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure
+        shell: bash
+        run: |
+          if [ -n "${{ matrix.cxx }}" ]; then export CXX=${{ matrix.cxx }}; fi
+          cmake -S core -B core/build -DCMAKE_BUILD_TYPE=Release
+      - name: Build
+        run: cmake --build core/build --config Release --parallel
+      - name: Unit + differential tests
+        run: ctest --test-dir core/build -C Release --output-on-failure
 
-      - name: Run tests
-        run: npm test
+  sanitizers:
+    name: C++ core (ASan + UBSan)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build with sanitizers
+        run: |
+          cmake -S core -B core/build -DCMAKE_BUILD_TYPE=RelWithDebInfo -DLADDER_SANITIZE=ON
+          cmake --build core/build --parallel
+      - name: Tests under sanitizers
+        run: ctest --test-dir core/build --output-on-failure
+        env:
+          ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+      - name: Replay the recorded Binance session under sanitizers
+        run: ./core/build/ladder_replay data/btcusdt-sample.ldr --log /dev/null
+        env:
+          ASAN_OPTIONS: detect_leaks=1:abort_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+
+  cross-check:
+    name: Cross-check C++ / JS / WASM fills
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+      - run: npm ci
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: ${{ env.EMSDK_VERSION }}
+          actions-cache-folder: emsdk-cache
+      - name: Build native core
+        run: npm run build:core
+      - name: Build WebAssembly core
+        run: npm run build:wasm
+      - name: Replay recorded + synthetic workloads through all three engines
+        run: node tools/cross-check.js --wasm

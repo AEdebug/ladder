@@ -33,6 +33,13 @@
           <option value="linkusdt">LINK/USDT</option>
         </select>
       </div>
+
+      <div class="symbol-selector engine-selector">
+        <select id="engine-select" title="Matching engine running the book" aria-label="Matching engine">
+          <option value="wasm">C++ · WebAssembly</option>
+          <option value="js">JavaScript</option>
+        </select>
+      </div>
     </div>
 
     <div class="header-stats">
@@ -223,10 +230,13 @@
   </div>
 </div>
 
-<!-- Socket.IO (only exists when served by the Node server; 404s harmlessly on static hosts) -->
-<script src="socket.io/socket.io.js"></script>
-<!-- In-browser engine (used on static hosting such as GitHub Pages) -->
-<script src="js/engine/orderbook-engine.js"></script>
+<!-- Engine: the C++ core compiled to WebAssembly (built by CI; absent until `npm run build:wasm`),
+     the JavaScript reference engine, and the L2 -> L3 order synthesizer -->
+<script src="js/engine/ladder-core.js"></script>
+<script src="js/engine/fixed-point.js"></script>
+<script src="js/engine/matching-engine.js"></script>
+<script src="js/engine/wasm-engine.js"></script>
+<script src="js/engine/l2-synthesizer.js"></script>
 <script src="js/engine/metrics.js"></script>
 <script src="js/local-backend.js"></script>
 <!-- App Modules -->

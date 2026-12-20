@@ -1,0 +1,43 @@
+name: Benchmarks
+
+# Run by hand (Actions tab -> Benchmarks -> Run workflow). Produces
+# bench/results.json and the regenerated README table as an artifact, so the
+# numbers in the README always come from a script on a known machine.
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Throughput runs per engine (median is reported)
+        default: '5'
+
+env:
+  EMSDK_VERSION: 7.0.5
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.x
+          cache: npm
+      - run: npm ci
+      - uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: ${{ env.EMSDK_VERSION }}
+          actions-cache-folder: emsdk-cache
+      - name: Build native core (Release)
+        run: npm run build:core
+      - name: Build WebAssembly core
+        run: npm run build:wasm
+      - name: Run benchmark suite
+        run: npm run bench
+        env:
+          BENCH_RUNS: ${{ inputs.runs }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bench-results
+          path: |
+            bench/results.json
+            README.md
