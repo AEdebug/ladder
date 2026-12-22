@@ -106,7 +106,7 @@ All three logs must match byte for byte. CI runs this on the recorded session an
 ## Testing
 
 - **Scenario tests:** partial fills, multi-level sweeps, crossed books, cancels, queue depletion, empty book, duplicate IDs, every self-match policy, modify semantics, capacity limits, invalid input.
-- **Randomized differential test:** 40 seeds × 20,000 operations under each of the three self-match policies, compared event by event against `ReferenceBook`. `ReferenceBook` is a `std::map` of `std::deque`s, written for clarity rather than speed.
+- **Randomized differential test:** 40 seeds × 20,000 operations (800,000 in total) spread across the three self-match policies, compared event by event against `ReferenceBook`. `ReferenceBook` is a `std::map` of `std::deque`s, written for clarity rather than speed.
 - **Hash index churn test** against `std::unordered_map`.
 - **Sanitizers:** CI runs the suite, and a replay of the recorded session, under AddressSanitizer and UndefinedBehaviorSanitizer.
 - **Compilers:** CI builds with GCC, Clang and MSVC, with `-Wall -Wextra -Wpedantic -Wshadow -Wconversion` (or `/W4`).
